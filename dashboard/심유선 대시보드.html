@@ -526,9 +526,13 @@
       <div class="table-card-head">
         <div>
           <p class="card-title" style="margin-bottom:0">폐사 세부내역</p>
-          <p class="card-caption" style="margin-bottom:0">발생일 기준 · 농장·그룹별 폐사 입력 내역</p>
+          <p class="card-caption" style="margin-bottom:0">발생일 기준 · 농장·그룹별 폐사 입력 내역 · 주차별 집계 및 폐사율 제공</p>
         </div>
-        <input class="search-input" id="mortalityFarmSearch" type="text" placeholder="농장명·그룹명 검색" />
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="chip active" id="mortalityViewWeekly" type="button" data-view="weekly">주차별 보기</button>
+          <button class="chip" id="mortalityViewAll" type="button" data-view="all">전체 보기</button>
+          <input class="search-input" id="mortalityFarmSearch" type="text" placeholder="농장명·그룹명 검색" />
+        </div>
       </div>
       <div style="padding: 16px 18px 18px;">
         <div id="mortalityLog"></div>
@@ -1217,16 +1221,29 @@ function renderAgeMortalityChart(buckets) {
     <tbody>${withRate.map(b => `<tr><td>${b.months}개월령</td><td class="mono">${fmt(b.deaths)}두</td><td class="mono">${fmt1(b.mortalityRate)}%</td><td>${b.groups.map(g => g.group).join(', ')}</td></tr>`).join('')}</tbody></table>`;
 }
 
-// ---------------- Daily mortality log ----------------
+// ---------------- Daily / weekly mortality log ----------------
 let mortalityFarmSearch = '';
+let mortalityView = 'weekly'; // 'weekly' | 'all'
+const isUndatedDate = d => !/^\d{4}-\d{2}-\d{2}$/.test(d);
+
+function weekRangeFor(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  const day = d.getUTCDay();
+  const diffToMonday = (day === 0 ? -6 : 1) - day;
+  const monday = new Date(d);
+  monday.setUTCDate(d.getUTCDate() + diffToMonday);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  const toStr = x => x.toISOString().slice(0, 10);
+  return { start: toStr(monday), end: toStr(sunday) };
+}
 
 function renderMortalityLog() {
   const allEvents = [];
   RECORDS.forEach(r => (r.mortalityEvents || []).forEach(ev => allEvents.push({ ...ev, farm: r.farm, group: r.group })));
   (EXTRA_MORTALITY_EVENTS || []).forEach(ev => allEvents.push({ ...ev, group: ev.group || '-' }));
-  const isUndated = d => !/^\d{4}-\d{2}-\d{2}$/.test(d);
   allEvents.sort((a, b) => {
-    const au = isUndated(a.date), bu = isUndated(b.date);
+    const au = isUndatedDate(a.date), bu = isUndatedDate(b.date);
     if (au !== bu) return au ? 1 : -1;
     return b.date.localeCompare(a.date);
   });
@@ -1244,17 +1261,75 @@ function renderMortalityLog() {
     return;
   }
   const totalCount = events.reduce((s, e) => s + e.count, 0);
-  el.innerHTML = `
-    <table class="log-table">
-      <thead><tr><th>날짜</th><th>농장</th><th>그룹</th><th>폐사두수</th></tr></thead>
-      <tbody>${events.map(e => `<tr><td class="mono">${e.date}</td><td>${e.farm}</td><td class="mono">${e.group}</td><td class="mono">${fmt(e.count)}두</td></tr>`).join('')}</tbody>
-    </table>
-    <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b></div>
-  `;
+  const overallRate = totalEntry ? totalCount / totalEntry * 100 : null;
+
+  if (mortalityView === 'weekly') {
+    const dated = events.filter(e => !isUndatedDate(e.date));
+    const undated = events.filter(e => isUndatedDate(e.date));
+
+    const breakdownText = items => {
+      const byKey = {};
+      items.forEach(e => { byKey[e.group] = (byKey[e.group] || 0) + e.count; });
+      return Object.entries(byKey).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fmt(v)}두`).join(', ');
+    };
+
+    const weeks = {};
+    dated.forEach(e => {
+      const { start, end } = weekRangeFor(e.date);
+      if (!weeks[start]) weeks[start] = { start, end, count: 0, items: [] };
+      weeks[start].count += e.count;
+      weeks[start].items.push(e);
+    });
+    const weekList = Object.values(weeks).sort((a, b) => b.start.localeCompare(a.start));
+
+    const weekRows = weekList.map(w => {
+      const rate = totalEntry ? w.count / totalEntry * 100 : null;
+      return `<tr>
+        <td class="mono">${w.start} ~ ${w.end}</td>
+        <td class="mono">${fmt(w.count)}두</td>
+        <td class="mono">${rate === null ? '-' : fmt1(rate) + '%'}</td>
+        <td style="white-space:normal; text-align:left;">${breakdownText(w.items)}</td>
+      </tr>`;
+    });
+
+    if (undated.length) {
+      const undatedCount = undated.reduce((s, e) => s + e.count, 0);
+      const rate = totalEntry ? undatedCount / totalEntry * 100 : null;
+      weekRows.unshift(`<tr>
+        <td>날짜 미상</td>
+        <td class="mono">${fmt(undatedCount)}두</td>
+        <td class="mono">${rate === null ? '-' : fmt1(rate) + '%'}</td>
+        <td style="white-space:normal; text-align:left;">${breakdownText(undated)}</td>
+      </tr>`);
+    }
+
+    el.innerHTML = `
+      <table class="log-table">
+        <thead><tr><th>주차</th><th>폐사두수</th><th>폐사율</th><th>상세내역</th></tr></thead>
+        <tbody>${weekRows.join('')}</tbody>
+      </table>
+      <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b>${overallRate === null ? '' : ` · 폐사율 <b>${fmt1(overallRate)}%</b>`} · 폐사율 = 해당 기간 폐사두수 ÷ 전체 누적 입식두수(${fmt(totalEntry)}두)</div>
+    `;
+  } else {
+    el.innerHTML = `
+      <table class="log-table">
+        <thead><tr><th>날짜</th><th>농장</th><th>그룹</th><th>폐사두수</th></tr></thead>
+        <tbody>${events.map(e => `<tr><td class="mono">${e.date}</td><td>${e.farm}</td><td class="mono">${e.group}</td><td class="mono">${fmt(e.count)}두</td></tr>`).join('')}</tbody>
+      </table>
+      <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b>${overallRate === null ? '' : ` · 폐사율 <b>${fmt1(overallRate)}%</b>`}</div>
+    `;
+  }
 }
 document.getElementById('mortalityFarmSearch').addEventListener('input', e => {
   mortalityFarmSearch = e.target.value;
   renderMortalityLog();
+});
+document.querySelectorAll('#mortalityViewWeekly, #mortalityViewAll').forEach(btn => {
+  btn.addEventListener('click', () => {
+    mortalityView = btn.dataset.view;
+    document.querySelectorAll('#mortalityViewWeekly, #mortalityViewAll').forEach(b => b.classList.toggle('active', b === btn));
+    renderMortalityLog();
+  });
 });
 
 // ---------------- Daily sales log ----------------
