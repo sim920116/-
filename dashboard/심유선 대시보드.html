@@ -513,7 +513,11 @@
           <p class="card-title" style="margin-bottom:0">출하 세부내역</p>
           <p class="card-caption" style="margin-bottom:0">발생일 기준 · 두수·총중량으로 평균체중 자동 계산 · 지육율·1등급율 포함</p>
         </div>
-        <input class="search-input" id="salesFarmSearch" type="text" placeholder="농장명 검색" />
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="chip active" id="salesViewAll" type="button" data-view="all">전체 보기</button>
+          <button class="chip" id="salesViewMonthly" type="button" data-view="monthly">월별 보기</button>
+          <input class="search-input" id="salesFarmSearch" type="text" placeholder="농장명 검색" />
+        </div>
       </div>
       <div style="padding: 16px 18px 18px;">
         <div id="salesLog"></div>
@@ -1332,8 +1336,24 @@ document.querySelectorAll('#mortalityViewWeekly, #mortalityViewAll').forEach(btn
   });
 });
 
-// ---------------- Daily sales log ----------------
+// ---------------- Daily / monthly sales log ----------------
 let salesFarmSearch = '';
+let salesView = 'all'; // 'all' | 'monthly'
+
+function monthKeyFor(dateStr) {
+  return dateStr.slice(0, 7); // 'YYYY-MM'
+}
+function monthLabelFor(monthKey) {
+  const [y, m] = monthKey.split('-');
+  return `${y}년 ${parseInt(m, 10)}월`;
+}
+function weightedAvg(items, key) {
+  let sumVal = 0, sumCount = 0;
+  items.forEach(e => {
+    if (e[key] !== null && e[key] !== undefined) { sumVal += e[key] * e.count; sumCount += e.count; }
+  });
+  return sumCount ? sumVal / sumCount : null;
+}
 
 function renderSalesLog() {
   const allEvents = [];
@@ -1360,17 +1380,64 @@ function renderSalesLog() {
     const cls = value >= threshold ? 'rate-good' : 'mono';
     return `<td class="mono ${cls}">${value.toFixed(1)}%</td>`;
   };
-  el.innerHTML = `
-    <table class="log-table">
-      <thead><tr><th>날짜</th><th>농장</th><th>그룹</th><th>출하두수</th><th>총중량</th><th>평균체중</th><th>지육율</th><th>1등급율</th></tr></thead>
-      <tbody>${events.map(e => `<tr><td class="mono">${e.date}</td><td>${e.farm}</td><td class="mono">${e.group}</td><td class="mono">${fmt(e.count)}두</td><td class="mono">${fmt(e.weightKg)}kg</td><td class="mono avg-cell">${e.avgWeight.toFixed(1)}kg</td>${rateCell(e.dressingRate, 77)}${rateCell(e.gradeARate, 70)}</tr>`).join('')}</tbody>
-    </table>
-    <div class="log-summary">${q ? `"${salesFarmSearch}" 검색 결과 ` : '기록된 출하 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두 · ${fmt(totalWeight)}kg</b> · 평균체중 <b>${(totalWeight/totalCount).toFixed(1)}kg</b> · 지육율 77% 이상/1등급율 70% 이상은 강조 표시</div>
-  `;
+
+  if (salesView === 'monthly') {
+    const breakdownText = items => {
+      const byKey = {};
+      items.forEach(e => { byKey[e.group] = (byKey[e.group] || 0) + e.count; });
+      return Object.entries(byKey).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fmt(v)}두`).join(', ');
+    };
+    const months = {};
+    events.forEach(e => {
+      const key = monthKeyFor(e.date);
+      if (!months[key]) months[key] = { key, count: 0, weight: 0, items: [] };
+      months[key].count += e.count;
+      months[key].weight += e.weightKg;
+      months[key].items.push(e);
+    });
+    const monthList = Object.values(months).sort((a, b) => b.key.localeCompare(a.key));
+
+    const monthRows = monthList.map(m => {
+      const avgW = m.weight / m.count;
+      const dRate = weightedAvg(m.items, 'dressingRate');
+      const gRate = weightedAvg(m.items, 'gradeARate');
+      return `<tr>
+        <td class="mono">${monthLabelFor(m.key)}</td>
+        <td class="mono">${fmt(m.count)}두</td>
+        <td class="mono">${fmt(m.weight)}kg</td>
+        <td class="mono avg-cell">${avgW.toFixed(1)}kg</td>
+        ${rateCell(dRate, 77)}${rateCell(gRate, 70)}
+        <td style="white-space:normal; text-align:left;">${breakdownText(m.items)}</td>
+      </tr>`;
+    });
+
+    el.innerHTML = `
+      <table class="log-table">
+        <thead><tr><th>월</th><th>출하두수</th><th>총중량</th><th>평균체중</th><th>지육율</th><th>1등급율</th><th>상세내역</th></tr></thead>
+        <tbody>${monthRows.join('')}</tbody>
+      </table>
+      <div class="log-summary">${q ? `"${salesFarmSearch}" 검색 결과 ` : '기록된 출하 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두 · ${fmt(totalWeight)}kg</b> · 평균체중 <b>${(totalWeight/totalCount).toFixed(1)}kg</b> · 지육율·1등급율은 두수 가중평균 (값이 없는 건은 제외) · 77%/70% 이상은 강조 표시</div>
+    `;
+  } else {
+    el.innerHTML = `
+      <table class="log-table">
+        <thead><tr><th>날짜</th><th>농장</th><th>그룹</th><th>출하두수</th><th>총중량</th><th>평균체중</th><th>지육율</th><th>1등급율</th></tr></thead>
+        <tbody>${events.map(e => `<tr><td class="mono">${e.date}</td><td>${e.farm}</td><td class="mono">${e.group}</td><td class="mono">${fmt(e.count)}두</td><td class="mono">${fmt(e.weightKg)}kg</td><td class="mono avg-cell">${e.avgWeight.toFixed(1)}kg</td>${rateCell(e.dressingRate, 77)}${rateCell(e.gradeARate, 70)}</tr>`).join('')}</tbody>
+      </table>
+      <div class="log-summary">${q ? `"${salesFarmSearch}" 검색 결과 ` : '기록된 출하 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두 · ${fmt(totalWeight)}kg</b> · 평균체중 <b>${(totalWeight/totalCount).toFixed(1)}kg</b> · 지육율 77% 이상/1등급율 70% 이상은 강조 표시</div>
+    `;
+  }
 }
 document.getElementById('salesFarmSearch').addEventListener('input', e => {
   salesFarmSearch = e.target.value;
   renderSalesLog();
+});
+document.querySelectorAll('#salesViewAll, #salesViewMonthly').forEach(btn => {
+  btn.addEventListener('click', () => {
+    salesView = btn.dataset.view;
+    document.querySelectorAll('#salesViewAll, #salesViewMonthly').forEach(b => b.classList.toggle('active', b === btn));
+    renderSalesLog();
+  });
 });
 
 // ---------------- Batch memos (db capability when available, localStorage fallback) ----------------
