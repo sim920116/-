@@ -523,6 +523,7 @@
           <button class="chip active" id="salesViewMonth" type="button" data-view="month">당월</button>
           <button class="chip" id="salesViewAll" type="button" data-view="all">전체 보기</button>
           <button class="chip" id="salesViewMonthly" type="button" data-view="monthly">월별 보기</button>
+          <select class="filter-select" id="salesGroupFilter"><option value="">전체 그룹</option></select>
           <input class="search-input" id="salesFarmSearch" type="text" placeholder="농장명 검색" />
         </div>
       </div>
@@ -544,6 +545,7 @@
           <button class="chip" id="mortalityViewWeekly" type="button" data-view="weekly">주차별 보기</button>
           <button class="chip" id="mortalityViewMonthly" type="button" data-view="monthly">월별 보기</button>
           <button class="chip" id="mortalityViewAll" type="button" data-view="all">전체 보기</button>
+          <select class="filter-select" id="mortalityGroupFilter"><option value="">전체 그룹</option></select>
           <input class="search-input" id="mortalityFarmSearch" type="text" placeholder="농장명·그룹명 검색" />
         </div>
       </div>
@@ -1236,6 +1238,7 @@ function renderAgeMortalityChart(buckets) {
 
 // ---------------- Daily / weekly mortality log ----------------
 let mortalityFarmSearch = '';
+let mortalityGroupFilter = '';
 let mortalityView = 'month'; // 'month' | 'weekly' | 'monthly' | 'all'
 const isUndatedDate = d => !/^\d{4}-\d{2}-\d{2}$/.test(d);
 function currentMonthKey() { return new Date().toISOString().slice(0, 7); }
@@ -1263,7 +1266,8 @@ function renderMortalityLog() {
   });
 
   const q = mortalityFarmSearch.trim().toLowerCase();
-  const events = q ? allEvents.filter(e => e.farm.toLowerCase().includes(q) || String(e.group).toLowerCase().includes(q)) : allEvents;
+  let events = q ? allEvents.filter(e => e.farm.toLowerCase().includes(q) || String(e.group).toLowerCase().includes(q)) : allEvents;
+  if (mortalityGroupFilter) events = events.filter(e => e.group === mortalityGroupFilter);
 
   const el = document.getElementById('mortalityLog');
   if (allEvents.length === 0) {
@@ -1271,7 +1275,7 @@ function renderMortalityLog() {
     return;
   }
   if (events.length === 0) {
-    el.innerHTML = `<div class="log-empty">"${mortalityFarmSearch}" 농장/그룹의 폐사 기록이 없습니다.</div>`;
+    el.innerHTML = `<div class="log-empty">${mortalityGroupFilter ? `"${mortalityGroupFilter}" ` : ''}${q ? `"${mortalityFarmSearch}" ` : ''}조건에 해당하는 폐사 기록이 없습니다.</div>`;
     return;
   }
   const totalCount = events.reduce((s, e) => s + e.count, 0);
@@ -1421,6 +1425,19 @@ document.getElementById('mortalityFarmSearch').addEventListener('input', e => {
   mortalityFarmSearch = e.target.value;
   renderMortalityLog();
 });
+(function populateMortalityGroupFilter() {
+  const sel = document.getElementById('mortalityGroupFilter');
+  RECORDS.forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = r.group;
+    opt.textContent = r.group;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener('change', () => {
+    mortalityGroupFilter = sel.value;
+    renderMortalityLog();
+  });
+})();
 document.querySelectorAll('#mortalityViewMonth, #mortalityViewWeekly, #mortalityViewMonthly, #mortalityViewAll').forEach(btn => {
   btn.addEventListener('click', () => {
     mortalityView = btn.dataset.view;
@@ -1431,6 +1448,7 @@ document.querySelectorAll('#mortalityViewMonth, #mortalityViewWeekly, #mortality
 
 // ---------------- Daily / monthly sales log ----------------
 let salesFarmSearch = '';
+let salesGroupFilter = '';
 let salesView = 'month'; // 'month' | 'all' | 'monthly'
 
 function monthKeyFor(dateStr) {
@@ -1455,7 +1473,8 @@ function renderSalesLog() {
   allEvents.sort((a, b) => b.date.localeCompare(a.date));
 
   const q = salesFarmSearch.trim().toLowerCase();
-  const events = q ? allEvents.filter(e => e.farm.toLowerCase().includes(q)) : allEvents;
+  let events = q ? allEvents.filter(e => e.farm.toLowerCase().includes(q)) : allEvents;
+  if (salesGroupFilter) events = events.filter(e => e.group === salesGroupFilter);
 
   const el = document.getElementById('salesLog');
   if (allEvents.length === 0) {
@@ -1463,7 +1482,7 @@ function renderSalesLog() {
     return;
   }
   if (events.length === 0) {
-    el.innerHTML = `<div class="log-empty">"${salesFarmSearch}" 농장의 출하 기록이 없습니다.</div>`;
+    el.innerHTML = `<div class="log-empty">${salesGroupFilter ? `"${salesGroupFilter}" ` : ''}${q ? `"${salesFarmSearch}" ` : ''}조건에 해당하는 출하 기록이 없습니다.</div>`;
     return;
   }
   const totalCount = events.reduce((s, e) => s + e.count, 0);
@@ -1562,6 +1581,19 @@ document.getElementById('salesFarmSearch').addEventListener('input', e => {
   salesFarmSearch = e.target.value;
   renderSalesLog();
 });
+(function populateSalesGroupFilter() {
+  const sel = document.getElementById('salesGroupFilter');
+  RECORDS.forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = r.group;
+    opt.textContent = r.group;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener('change', () => {
+    salesGroupFilter = sel.value;
+    renderSalesLog();
+  });
+})();
 document.querySelectorAll('#salesViewMonth, #salesViewAll, #salesViewMonthly').forEach(btn => {
   btn.addEventListener('click', () => {
     salesView = btn.dataset.view;
