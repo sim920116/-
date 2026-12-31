@@ -534,6 +534,7 @@
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <button class="chip active" id="mortalityViewWeekly" type="button" data-view="weekly">주차별 보기</button>
+          <button class="chip" id="mortalityViewMonthly" type="button" data-view="monthly">월별 보기</button>
           <button class="chip" id="mortalityViewAll" type="button" data-view="all">전체 보기</button>
           <input class="search-input" id="mortalityFarmSearch" type="text" placeholder="농장명·그룹명 검색" />
         </div>
@@ -1227,7 +1228,7 @@ function renderAgeMortalityChart(buckets) {
 
 // ---------------- Daily / weekly mortality log ----------------
 let mortalityFarmSearch = '';
-let mortalityView = 'weekly'; // 'weekly' | 'all'
+let mortalityView = 'weekly'; // 'weekly' | 'monthly' | 'all'
 const isUndatedDate = d => !/^\d{4}-\d{2}-\d{2}$/.test(d);
 
 function weekRangeFor(dateStr) {
@@ -1314,6 +1315,53 @@ function renderMortalityLog() {
       </table>
       <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b>${overallRate === null ? '' : ` · 폐사율 <b>${fmt1(overallRate)}%</b>`} · 폐사율 = 해당 기간 폐사두수 ÷ 전체 누적 입식두수(${fmt(totalEntry)}두)</div>
     `;
+  } else if (mortalityView === 'monthly') {
+    const dated = events.filter(e => !isUndatedDate(e.date));
+    const undated = events.filter(e => isUndatedDate(e.date));
+
+    const breakdownText = items => {
+      const byKey = {};
+      items.forEach(e => { byKey[e.group] = (byKey[e.group] || 0) + e.count; });
+      return Object.entries(byKey).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fmt(v)}두`).join(', ');
+    };
+
+    const months = {};
+    dated.forEach(e => {
+      const key = monthKeyFor(e.date);
+      if (!months[key]) months[key] = { key, count: 0, items: [] };
+      months[key].count += e.count;
+      months[key].items.push(e);
+    });
+    const monthList = Object.values(months).sort((a, b) => b.key.localeCompare(a.key));
+
+    const monthRows = monthList.map(m => {
+      const rate = totalEntry ? m.count / totalEntry * 100 : null;
+      return `<tr>
+        <td class="mono">${monthLabelFor(m.key)}</td>
+        <td class="mono">${fmt(m.count)}두</td>
+        <td class="mono">${rate === null ? '-' : fmt1(rate) + '%'}</td>
+        <td style="white-space:normal; text-align:left;">${breakdownText(m.items)}</td>
+      </tr>`;
+    });
+
+    if (undated.length) {
+      const undatedCount = undated.reduce((s, e) => s + e.count, 0);
+      const rate = totalEntry ? undatedCount / totalEntry * 100 : null;
+      monthRows.unshift(`<tr>
+        <td>날짜 미상</td>
+        <td class="mono">${fmt(undatedCount)}두</td>
+        <td class="mono">${rate === null ? '-' : fmt1(rate) + '%'}</td>
+        <td style="white-space:normal; text-align:left;">${breakdownText(undated)}</td>
+      </tr>`);
+    }
+
+    el.innerHTML = `
+      <table class="log-table">
+        <thead><tr><th>월</th><th>폐사두수</th><th>폐사율</th><th>상세내역</th></tr></thead>
+        <tbody>${monthRows.join('')}</tbody>
+      </table>
+      <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b>${overallRate === null ? '' : ` · 폐사율 <b>${fmt1(overallRate)}%</b>`} · 폐사율 = 해당 기간 폐사두수 ÷ 전체 누적 입식두수(${fmt(totalEntry)}두)</div>
+    `;
   } else {
     el.innerHTML = `
       <table class="log-table">
@@ -1328,10 +1376,10 @@ document.getElementById('mortalityFarmSearch').addEventListener('input', e => {
   mortalityFarmSearch = e.target.value;
   renderMortalityLog();
 });
-document.querySelectorAll('#mortalityViewWeekly, #mortalityViewAll').forEach(btn => {
+document.querySelectorAll('#mortalityViewWeekly, #mortalityViewMonthly, #mortalityViewAll').forEach(btn => {
   btn.addEventListener('click', () => {
     mortalityView = btn.dataset.view;
-    document.querySelectorAll('#mortalityViewWeekly, #mortalityViewAll').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('#mortalityViewWeekly, #mortalityViewMonthly, #mortalityViewAll').forEach(b => b.classList.toggle('active', b === btn));
     renderMortalityLog();
   });
 });
