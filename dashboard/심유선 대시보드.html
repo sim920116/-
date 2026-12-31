@@ -260,6 +260,12 @@
   .log-empty { padding: 18px 4px; text-align: center; color: var(--muted); font-size: 12.5px; }
   .log-summary { margin-top: 8px; font-size: 12px; color: var(--muted); }
   .log-summary b { color: var(--ink-soft); }
+  .month-row { cursor: pointer; }
+  .month-row:hover td { background: var(--surface-2); }
+  .expand-arrow { display: inline-block; width: 10px; color: var(--muted); }
+  .month-detail-row > td { background: var(--page); }
+  .nested-log-table { margin: 6px 10px; width: calc(100% - 20px); font-size: 11.5px; }
+  .nested-log-table th, .nested-log-table td { padding: 3px 6px; }
 
   /* ---------- Table ---------- */
   .table-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
@@ -1334,13 +1340,23 @@ function renderMortalityLog() {
     });
     const monthList = Object.values(months).sort((a, b) => b.key.localeCompare(a.key));
 
-    const monthRows = monthList.map(m => {
+    const monthRows = monthList.map((m, idx) => {
       const rate = totalEntry ? m.count / totalEntry * 100 : null;
-      return `<tr>
-        <td class="mono">${monthLabelFor(m.key)}</td>
+      const dailyItems = [...m.items].sort((a, b) => b.date.localeCompare(a.date));
+      const detailRows = dailyItems.map(e => `<tr><td class="mono">${e.date}</td><td>${e.farm}</td><td class="mono">${e.group}</td><td class="mono">${fmt(e.count)}두</td></tr>`).join('');
+      return `<tr class="month-row" data-month-key="mort-${idx}">
+        <td class="mono"><span class="expand-arrow">▸</span> ${monthLabelFor(m.key)}</td>
         <td class="mono">${fmt(m.count)}두</td>
         <td class="mono">${rate === null ? '-' : fmt1(rate) + '%'}</td>
         <td style="white-space:normal; text-align:left;">${breakdownText(m.items)}</td>
+      </tr>
+      <tr class="month-detail-row" data-month-key="mort-${idx}" style="display:none;">
+        <td colspan="4" style="padding:0;">
+          <table class="log-table nested-log-table">
+            <thead><tr><th>날짜</th><th>농장</th><th>그룹</th><th>폐사두수</th></tr></thead>
+            <tbody>${detailRows}</tbody>
+          </table>
+        </td>
       </tr>`;
     });
 
@@ -1360,8 +1376,18 @@ function renderMortalityLog() {
         <thead><tr><th>월</th><th>폐사두수</th><th>폐사율</th><th>상세내역</th></tr></thead>
         <tbody>${monthRows.join('')}</tbody>
       </table>
-      <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b>${overallRate === null ? '' : ` · 폐사율 <b>${fmt1(overallRate)}%</b>`} · 폐사율 = 해당 기간 폐사두수 ÷ 전체 누적 입식두수(${fmt(totalEntry)}두)</div>
-    `;
+      <div class="log-summary">${q ? `"${mortalityFarmSearch}" 검색 결과 ` : '기록된 폐사 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두</b>${overallRate === null ? '' : ` · 폐사율 <b>${fmt1(overallRate)}%</b>`} · 폐사율 = 해당 기간 폐사두수 ÷ 전체 누적 입식두수(${fmt(totalEntry)}두) · 월 행을 클릭하면 일자별 내역을 볼 수 있습니다</div>`;
+    el.querySelectorAll('.month-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const key = row.dataset.monthKey;
+        const detail = el.querySelector(`.month-detail-row[data-month-key="${key}"]`);
+        if (!detail) return;
+        const isOpen = detail.style.display !== 'none';
+        detail.style.display = isOpen ? 'none' : 'table-row';
+        const arrow = row.querySelector('.expand-arrow');
+        if (arrow) arrow.textContent = isOpen ? '▸' : '▾';
+      });
+    });
   } else {
     el.innerHTML = `
       <table class="log-table">
@@ -1445,17 +1471,27 @@ function renderSalesLog() {
     });
     const monthList = Object.values(months).sort((a, b) => b.key.localeCompare(a.key));
 
-    const monthRows = monthList.map(m => {
+    const monthRows = monthList.map((m, idx) => {
       const avgW = m.weight / m.count;
       const dRate = weightedAvg(m.items, 'dressingRate');
       const gRate = weightedAvg(m.items, 'gradeARate');
-      return `<tr>
-        <td class="mono">${monthLabelFor(m.key)}</td>
+      const dailyItems = [...m.items].sort((a, b) => b.date.localeCompare(a.date));
+      const detailRows = dailyItems.map(e => `<tr><td class="mono">${e.date}</td><td>${e.farm}</td><td class="mono">${e.group}</td><td class="mono">${fmt(e.count)}두</td><td class="mono">${fmt(e.weightKg)}kg</td><td class="mono avg-cell">${e.avgWeight.toFixed(1)}kg</td>${rateCell(e.dressingRate, 77)}${rateCell(e.gradeARate, 70)}</tr>`).join('');
+      return `<tr class="month-row" data-month-key="sales-${idx}">
+        <td class="mono"><span class="expand-arrow">▸</span> ${monthLabelFor(m.key)}</td>
         <td class="mono">${fmt(m.count)}두</td>
         <td class="mono">${fmt(m.weight)}kg</td>
         <td class="mono avg-cell">${avgW.toFixed(1)}kg</td>
         ${rateCell(dRate, 77)}${rateCell(gRate, 70)}
         <td style="white-space:normal; text-align:left;">${breakdownText(m.items)}</td>
+      </tr>
+      <tr class="month-detail-row" data-month-key="sales-${idx}" style="display:none;">
+        <td colspan="7" style="padding:0;">
+          <table class="log-table nested-log-table">
+            <thead><tr><th>날짜</th><th>농장</th><th>그룹</th><th>출하두수</th><th>총중량</th><th>평균체중</th><th>지육율</th><th>1등급율</th></tr></thead>
+            <tbody>${detailRows}</tbody>
+          </table>
+        </td>
       </tr>`;
     });
 
@@ -1464,8 +1500,19 @@ function renderSalesLog() {
         <thead><tr><th>월</th><th>출하두수</th><th>총중량</th><th>평균체중</th><th>지육율</th><th>1등급율</th><th>상세내역</th></tr></thead>
         <tbody>${monthRows.join('')}</tbody>
       </table>
-      <div class="log-summary">${q ? `"${salesFarmSearch}" 검색 결과 ` : '기록된 출하 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두 · ${fmt(totalWeight)}kg</b> · 평균체중 <b>${(totalWeight/totalCount).toFixed(1)}kg</b> · 지육율·1등급율은 두수 가중평균 (값이 없는 건은 제외) · 77%/70% 이상은 강조 표시</div>
+      <div class="log-summary">${q ? `"${salesFarmSearch}" 검색 결과 ` : '기록된 출하 '}<b>${events.length}</b>건${q ? ` (전체 ${allEvents.length}건)` : ''} · 합계 <b>${fmt(totalCount)}두 · ${fmt(totalWeight)}kg</b> · 평균체중 <b>${(totalWeight/totalCount).toFixed(1)}kg</b> · 지육율·1등급율은 두수 가중평균 (값이 없는 건은 제외) · 77%/70% 이상은 강조 표시 · 월 행을 클릭하면 일자별 내역을 볼 수 있습니다</div>
     `;
+    el.querySelectorAll('.month-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const key = row.dataset.monthKey;
+        const detail = el.querySelector(`.month-detail-row[data-month-key="${key}"]`);
+        if (!detail) return;
+        const isOpen = detail.style.display !== 'none';
+        detail.style.display = isOpen ? 'none' : 'table-row';
+        const arrow = row.querySelector('.expand-arrow');
+        if (arrow) arrow.textContent = isOpen ? '▸' : '▾';
+      });
+    });
   } else {
     el.innerHTML = `
       <table class="log-table">
